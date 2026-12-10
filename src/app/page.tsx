@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import "./home.css";
 import { ArrowDownRight, ArrowUpRight, Check, Code2, Compass, Lightbulb, Menu, Sparkles, Users, X } from "lucide-react";
 const interests = ["Building products","Startups & founders","Technology","Design & creativity","Career opportunities","Learning & research","Communities","Collaboration"];
 const roles = ["Student","Developer","Founder","Designer","Entrepreneur","Creator","Other"];
