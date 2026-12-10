@@ -1,0 +1,8 @@
+create extension if not exists pgcrypto;
+create table if not exists public.waitlist_members (id uuid primary key default gen_random_uuid(),full_name text not null,email text not null,university text,field text,role text not null check(role in('Student','Developer','Founder','Designer','Entrepreneur','Creator','Other')),interests text[] not null default '{}',intent text,consent boolean not null default false,consent_at timestamptz,subscribed boolean not null default true,referral_code text not null unique,referred_by text,unsubscribe_token text not null unique,created_at timestamptz not null default now());
+create unique index if not exists waitlist_email_lower_unique on public.waitlist_members(lower(email));create index if not exists waitlist_created_at_idx on public.waitlist_members(created_at desc);
+alter table public.waitlist_members enable row level security;
+-- No public policies: all inserts and admin reads go through server routes using service role.
+create table if not exists public.campaigns(id uuid primary key default gen_random_uuid(),subject text not null,message text not null,audience_role text not null,sent_count int not null default 0,failed_count int not null default 0,created_at timestamptz not null default now());
+create table if not exists public.campaign_recipients(id uuid primary key default gen_random_uuid(),campaign_id uuid not null references public.campaigns(id) on delete cascade,member_id uuid not null references public.waitlist_members(id) on delete cascade,message_id text,status text not null,error text,created_at timestamptz not null default now(),unique(campaign_id,member_id));
+alter table public.campaigns enable row level security;alter table public.campaign_recipients enable row level security;
