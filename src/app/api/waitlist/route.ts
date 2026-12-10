@@ -25,6 +25,8 @@ export async function POST(req: Request) {
 
     const email = input.email.toLowerCase();
     const referralCode = nanoid(10).toUpperCase();
+    const verificationToken = nanoid(48);
+    const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     let referredBy: string | null = null;
 
     if (input.referredBy) {
@@ -43,7 +45,10 @@ export async function POST(req: Request) {
       intent: input.intent || null,
       consent: true,
       consent_at: new Date().toISOString(),
-      subscribed: true,
+      subscribed: false,
+      email_verified: false,
+      verification_token: verificationToken,
+      verification_expires_at: verificationExpiresAt,
       referral_code: referralCode,
       unsubscribe_token: unsubscribeToken,
       referred_by: referredBy,
@@ -54,43 +59,41 @@ export async function POST(req: Request) {
       throw error;
     }
 
-    let emailSent = false;
     const from = process.env.NEXUS_EMAIL_FROM;
     const apiKey = process.env.RESEND_API_KEY;
-    if (from && apiKey) {
-      const base = (process.env.NEXT_PUBLIC_SITE_URL || new URL(req.url).origin).replace(/\/$/, "");
-      const unsubscribeUrl = `${base}/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
-      const inviteUrl = `${base}/?ref=${encodeURIComponent(referralCode)}`;
-      const { html, text } = renderNexusEmail({
-        preheader: "Your place on The Nexus waitlist is confirmed.",
-        title: "You’re on the list.",
-        name: input.fullName,
-        body: "Your registration is confirmed. The Nexus is bringing together people who are curious, ambitious and ready to build, learn and create alongside one another. We’ll email you when there’s news about early access and the next steps.",
-        cta: { label: "Invite your people", url: inviteUrl },
-        footerNote: "You’re receiving this because you joined The Nexus waitlist and agreed to receive updates.",
-        unsubscribeUrl,
-        postalAddress: process.env.NEXUS_POSTAL_ADDRESS,
-      });
-      try {
-        const resend = new Resend(apiKey);
-        const result = await resend.emails.send({
-          from,
-          to: email,
-          subject: "You’re on The Nexus waitlist",
-          html,
-          text,
-          headers: {
-            "List-Unsubscribe": `<${unsubscribeUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        });
-        emailSent = !result.error;
-      } catch {
-        emailSent = false;
-      }
+    if (!from || !apiKey) {
+      return NextResponse.json({ success: true, referralCode, verificationEmailSent: false, message: "Registration saved, but email verification is not configured yet." }, { status: 201 });
     }
 
-    return NextResponse.json({ success: true, referralCode, emailSent }, { status: 201 });
+    const base = (process.env.NEXT_PUBLIC_SITE_URL || new URL(req.url).origin).replace(/\/$/, "");
+    const verificationUrl = `${base}/api/waitlist/verify?token=${encodeURIComponent(verificationToken)}`;
+    const { html, text } = renderNexusEmail({
+      preheader: "Confirm your email to activate your Nexus waitlist registration.",
+      title: "Confirm your email.",
+      name: input.fullName,
+      body: "Thanks for joining The Nexus waitlist. One quick step remains: confirm that this email address belongs to you. Your registration will be activated after you verify your email. This link expires in 24 hours.",
+      cta: { label: "Verify my email", url: verificationUrl },
+      footerNote: "You received this email because someone submitted this address to The Nexus waitlist.",
+      postalAddress: process.env.NEXUS_POSTAL_ADDRESS,
+    });
+
+    try {
+      const resend = new Resend(apiKey);
+      const result = await resend.emails.send({
+        from,
+        to: email,
+        subject: "Confirm your email for The Nexus",
+        html,
+        text,
+      });
+      if (result.error) {
+        return NextResponse.json({ success: true, referralCode, verificationEmailSent: false, message: "Your registration was saved, but we could not send the verification email. Contact The Nexus team for assistance." }, { status: 201 });
+      }
+    } catch {
+      return NextResponse.json({ success: true, referralCode, verificationEmailSent: false, message: "Your registration was saved, but we could not send the verification email. Contact The Nexus team for assistance." }, { status: 201 });
+    }
+
+    return NextResponse.json({ success: true, referralCode, verificationEmailSent: true }, { status: 201 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof z.ZodError ? "Please check the information you entered." : "We couldn't complete your registration. Please try again." }, { status: 400 });
   }
